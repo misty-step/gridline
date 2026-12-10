@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AlertTriangle, ChevronRight, RefreshCw } from "lucide-react";
+import { AlertTriangle, Map as MapIcon, RefreshCw } from "lucide-react";
 import type {
   ActivityWindow,
   CampusFootprintProps,
@@ -21,8 +21,10 @@ import type {
 import { CompareDock, ComparisonModal } from "./components/ComparisonModal";
 import { DirectoryRail } from "./components/DirectoryRail";
 import { FacilityDrawer } from "./components/FacilityDrawer";
+import { LensDock } from "./components/LensDock";
 import { LivePulseModal } from "./components/LivePulseModal";
 import { MapCanvas, type MapFlyRequest } from "./components/MapCanvas";
+import { StoryPlayer } from "./components/StoryPlayer";
 import { TopBar } from "./components/TopBar";
 import {
   facilityRecordToIndexItem,
@@ -33,13 +35,20 @@ import {
   fetchNationalFootprints,
   fetchTelemetrySummary,
 } from "./lib/api";
-import { DEFAULT_FILTERS, US_CONTIGUOUS_BOUNDS } from "./lib/constants";
+import {
+  CORRIDOR_PRESETS,
+  DEFAULT_FILTERS,
+  TIER_MACRO_MAX_ZOOM,
+  TIER_PARCEL_MIN_ZOOM,
+  US_CONTIGUOUS_BOUNDS,
+} from "./lib/constants";
 import {
   computeViewportMetrics,
   filterFacilities,
   isFacilityInBounds,
 } from "./lib/filters";
-import { formatGwOrMw, formatNumber } from "./lib/format";
+import { formatCoordHud, formatGwOrMw } from "./lib/format";
+import { SPATIAL_STORIES, type SpatialStory } from "./lib/stories";
 import type {
   BasemapMode,
   CorridorPreset,
@@ -72,12 +81,14 @@ function getSystemPrefersDark(): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
-function isMobileViewport(): boolean {
-  return typeof window !== "undefined" && window.innerWidth <= 768;
+function isSingleSheetViewport(): boolean {
+  return typeof window !== "undefined" && window.innerWidth < 1560;
 }
 
-function isSinglePanelViewport(): boolean {
-  return typeof window !== "undefined" && window.innerWidth < 1280;
+function getZoomTierLabel(zoom: number): string {
+  if (zoom < TIER_MACRO_MAX_ZOOM) return "National";
+  if (zoom < TIER_PARCEL_MIN_ZOOM) return "Regional";
+  return "Parcel";
 }
 
 function mergeFootprintCollections(
@@ -159,7 +170,7 @@ export function App() {
   const [pulseError, setPulseError] = useState<string | null>(null);
   const [pulseModalOpen, setPulseModalOpen] = useState(false);
 
-  // Interactive Map & UI state
+  // Interactive Map & UI state (Canvas-first: Explore sheet collapsed on cold load)
   const [basemap, setBasemap] = useState<BasemapMode>(initial.basemap);
   const [previousBasemap, setPreviousBasemap] = useState<BasemapMode | null>(
     null,
@@ -170,13 +181,14 @@ export function App() {
   const [selectedFacilityId, setSelectedFacilityId] = useState<string | null>(
     initial.facilityId,
   );
+  const [parcelFocusMode, setParcelFocusMode] = useState(false);
+  const preParcelViewRef = useRef<MapViewState | null>(null);
+
   const [compareIds, setCompareIds] = useState<string[]>(initial.compareIds);
   const [compareModalOpen, setCompareModalOpen] = useState(false);
-  const [railOpen, setRailOpen] = useState<boolean>(
-    () =>
-      !isMobileViewport() &&
-      !(Boolean(initial.facilityId) && isSinglePanelViewport()),
-  );
+  const [railOpen, setRailOpen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
   const [mobileDetent, setMobileDetent] = useState<"peek" | "expanded">(
     "expanded",
   );
@@ -198,31 +210,19 @@ export function App() {
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
-  // Sync rail collapse on narrow viewports & single-panel drawer mode (< 1280px)
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const mqMobile = window.matchMedia("(max-width: 768px)");
-    const onMobileChange = (e: MediaQueryListEvent) => {
-      if (e.matches) {
-        setRailOpen(false);
-      }
-    };
-    mqMobile.addEventListener("change", onMobileChange);
-    return () => mqMobile.removeEventListener("change", onMobileChange);
-  }, []);
-
+  // Collapse Explore automatically on viewports < 1560px when opening Dossier
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const syncSinglePanel = () => {
-      if (selectedFacilityId && isSinglePanelViewport()) {
+    const syncSingleSheet = () => {
+      if (selectedFacilityId && isSingleSheetViewport()) {
         setRailOpen(false);
       }
     };
-    syncSinglePanel();
+    syncSingleSheet();
     if (!window.matchMedia) return;
-    const mqSingle = window.matchMedia("(max-width: 1279px)");
-    mqSingle.addEventListener("change", syncSinglePanel);
-    return () => mqSingle.removeEventListener("change", syncSinglePanel);
+    const mqSingle = window.matchMedia("(max-width: 1559px)");
+    mqSingle.addEventListener("change", syncSingleSheet);
+    return () => mqSingle.removeEventListener("change", syncSingleSheet);
   }, [selectedFacilityId]);
 
   // Sync theme attributes to <html> & localStorage
@@ -407,7 +407,35 @@ export function App() {
     }
   }, [compareIds, ensureFacilityDetail]);
 
-  // Global keyboard shortcuts (`/` focuses search without inserting slash; Escape closes drawer)
+  const triggerFly = useCallback((req: Omit<MapFlyRequest, "nonce">) => {
+    flyNonceRef.current += 1;
+    setFlyRequest({ ...req, nonce: flyNonceRef.current });
+  }, []);
+
+  const handleExitParcelFocus = useCallback(() => {
+    setParcelFocusMode(false);
+    if (previousBasemap) {
+      setBasemap(previousBasemap);
+      setPreviousBasemap(null);
+    }
+    if (preParcelViewRef.current) {
+      const prev = preParcelViewRef.current;
+      preParcelViewRef.current = null;
+      triggerFly({
+        center: [prev.lng, prev.lat],
+        zoom: prev.zoom,
+        pitch: prev.pitch,
+        bearing: prev.bearing,
+      });
+    }
+  }, [previousBasemap, triggerFly]);
+
+  const handleCloseStory = useCallback(() => {
+    setActiveStoryId(null);
+    setFilters(DEFAULT_FILTERS);
+  }, []);
+
+  // Global keyboard shortcuts (`/` focuses search without inserting slash; Escape dismisses top layer)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
@@ -431,8 +459,24 @@ export function App() {
 
       if (e.key === "Escape") {
         if (pulseModalOpen || compareModalOpen) return;
+        if (legendOpen) {
+          setLegendOpen(false);
+          return;
+        }
+        if (activeStoryId) {
+          handleCloseStory();
+          return;
+        }
+        if (parcelFocusMode) {
+          handleExitParcelFocus();
+          return;
+        }
         if (selectedFacilityId) {
           setSelectedFacilityId(null);
+          return;
+        }
+        if (railOpen) {
+          setRailOpen(false);
           return;
         }
         if (document.activeElement === searchInputRef.current) {
@@ -443,7 +487,17 @@ export function App() {
     window.addEventListener("keydown", handleKeyDown, { capture: true });
     return () =>
       window.removeEventListener("keydown", handleKeyDown, { capture: true });
-  }, [pulseModalOpen, compareModalOpen, selectedFacilityId]);
+  }, [
+    pulseModalOpen,
+    compareModalOpen,
+    legendOpen,
+    activeStoryId,
+    parcelFocusMode,
+    selectedFacilityId,
+    railOpen,
+    handleCloseStory,
+    handleExitParcelFocus,
+  ]);
 
   // Debounced URL search param synchronization
   useEffect(() => {
@@ -498,22 +552,28 @@ export function App() {
     }
   }, [compareIds.length, compareModalOpen]);
 
-  const triggerFly = useCallback((req: Omit<MapFlyRequest, "nonce">) => {
-    flyNonceRef.current += 1;
-    setFlyRequest({ ...req, nonce: flyNonceRef.current });
-  }, []);
+  const activeStoryIndex = useMemo(
+    () =>
+      activeStoryId
+        ? SPATIAL_STORIES.findIndex((s) => s.id === activeStoryId)
+        : -1,
+    [activeStoryId],
+  );
+  const activeStory =
+    activeStoryIndex >= 0 ? SPATIAL_STORIES[activeStoryIndex] : null;
 
   const handleSelectFacility = useCallback(
     (facility: FacilityIndexItem) => {
+      setParcelFocusMode(false);
       setSelectedFacilityId(facility.id);
       setMobileDetent("expanded");
-      if (isSinglePanelViewport()) {
+      if (isSingleSheetViewport()) {
         setRailOpen(false);
       }
       if (!isFacilityInBounds(facility, mapBounds) || mapView.zoom < 6) {
         triggerFly({
           center: facility.coordinates,
-          zoom: Math.max(mapView.zoom, 9.2),
+          zoom: Math.max(mapView.zoom, 9.4),
           pitch: 0,
         });
       }
@@ -527,6 +587,7 @@ export function App() {
       if (target) {
         handleSelectFacility(target);
       } else {
+        setParcelFocusMode(false);
         setSelectedFacilityId(facilityId);
       }
     },
@@ -536,8 +597,11 @@ export function App() {
   const handleInspectParcel = useCallback(
     (facility: FacilityIndexItem) => {
       ensureNationalFootprints();
+      preParcelViewRef.current = { ...mapView };
       setSelectedFacilityId(facility.id);
+      setParcelFocusMode(true);
       setRailOpen(false);
+      setActiveStoryId(null);
       setMobileDetent("peek");
       if (basemap !== "satellite") {
         setPreviousBasemap(basemap);
@@ -547,11 +611,11 @@ export function App() {
       triggerFly({
         center: facility.coordinates,
         zoom: 15.8,
-        pitch: 35,
+        pitch: 36,
         bearing: 0,
       });
     },
-    [basemap, triggerFly, ensureNationalFootprints],
+    [basemap, mapView, triggerFly, ensureNationalFootprints],
   );
 
   const handleBasemapChange = useCallback((next: BasemapMode) => {
@@ -574,10 +638,11 @@ export function App() {
   const handleSelectCorridor = useCallback(
     (preset: CorridorPreset) => {
       setActiveCorridorId(preset.id);
+      setParcelFocusMode(false);
       if (preset.id === "us") {
         triggerFly({
           bounds: US_CONTIGUOUS_BOUNDS,
-          zoom: 5.5,
+          zoom: 5.2,
           pitch: 0,
         });
         return;
@@ -590,6 +655,53 @@ export function App() {
       });
     },
     [triggerFly],
+  );
+
+  const handleResetOverview = useCallback(() => {
+    setActiveStoryId(null);
+    setParcelFocusMode(false);
+    setSelectedFacilityId(null);
+    setFilters(DEFAULT_FILTERS);
+    if (basemap !== "vector") {
+      setBasemap("vector");
+      setPreviousBasemap(null);
+    }
+    handleSelectCorridor(CORRIDOR_PRESETS[0]);
+  }, [basemap, handleSelectCorridor]);
+
+  const handleActivateStory = useCallback(
+    (storyId: string) => {
+      const story = SPATIAL_STORIES.find((s) => s.id === storyId);
+      if (!story) return;
+      setActiveStoryId(story.id);
+      setParcelFocusMode(false);
+      setSelectedFacilityId(null);
+      setRailOpen(false);
+      setLens(story.lens);
+      setBasemap(story.basemap);
+      setPreviousBasemap(null);
+      setFilters({
+        ...DEFAULT_FILTERS,
+        ...(story.filtersPatch ?? {}),
+      });
+      if (story.basemap === "satellite") {
+        ensureNationalFootprints();
+      }
+      if (story.camera.bounds) {
+        triggerFly({
+          bounds: story.camera.bounds,
+          zoom: story.camera.zoom ?? 4.8,
+          pitch: story.camera.pitch ?? 0,
+        });
+      } else if (story.camera.center) {
+        triggerFly({
+          center: story.camera.center,
+          zoom: story.camera.zoom ?? 10,
+          pitch: story.camera.pitch ?? 0,
+        });
+      }
+    },
+    [ensureNationalFootprints, triggerFly],
   );
 
   const handleFitFilteredBounds = useCallback(() => {
@@ -673,6 +785,32 @@ export function App() {
     }
   }, [pulseFeed, pulseWindow, loadPulseStreams]);
 
+  const handleStoryAction = useCallback(
+    (story: SpatialStory) => {
+      if (story.ctaKind === "live") {
+        handleOpenPulse();
+        return;
+      }
+      if (story.ctaKind === "explore") {
+        setRailOpen(true);
+        setActiveStoryId(null);
+        return;
+      }
+      if (story.focusFacilityId) {
+        const target = facilities.find((f) => f.id === story.focusFacilityId);
+        setActiveStoryId(null);
+        if (target) {
+          if (story.ctaKind === "site") {
+            handleInspectParcel(target);
+          } else {
+            handleSelectFacility(target);
+          }
+        }
+      }
+    },
+    [facilities, handleInspectParcel, handleOpenPulse, handleSelectFacility],
+  );
+
   const handlePulseWindowChange = useCallback(
     (nextWindow: ActivityWindow) => {
       setPulseWindow(nextWindow);
@@ -688,8 +826,9 @@ export function App() {
   const handleToggleRail = useCallback(() => {
     setRailOpen((prev) => {
       const next = !prev;
-      if (next && isSinglePanelViewport()) {
+      if (next && isSingleSheetViewport()) {
         setSelectedFacilityId(null);
+        setParcelFocusMode(false);
       }
       return next;
     });
@@ -713,16 +852,38 @@ export function App() {
     [filters.q],
   );
 
+  // National Ledger micro-bar proportions
+  const opMw = viewportMetrics.verifiedOperationalMw;
+  const planMw = Math.max(viewportMetrics.verifiedPlannedMw, opMw);
+  const repMw = viewportMetrics.reportedOrProposedMw;
+  const totalMw = planMw + repMw;
+  const pct = (mw: number) => (totalMw > 0 ? `${(mw / totalMw) * 100}%` : "0%");
+
   return (
     <div className="app-shell">
       <TopBar
         searchInputRef={searchInputRef}
         filters={filters}
+        facilities={facilities}
         onSearchChange={handleSearchChange}
-        lens={lens}
-        onLensChange={setLens}
+        onSelectFacility={handleSelectFacility}
+        railOpen={railOpen}
+        onToggleRail={handleToggleRail}
+        visibleCount={visibleFacilities.length}
+        loading={bundleLoading && facilities.length === 0}
+        basemap={basemap}
+        previousBasemap={previousBasemap}
+        onBasemapChange={handleBasemapChange}
+        onRestoreBasemap={handleRestoreBasemap}
+        zoomTierLabel={getZoomTierLabel(mapView.zoom)}
+        zoom={mapView.zoom}
+        coordLabel={formatCoordHud(mapView.lng, mapView.lat, mapView.zoom)}
         activeCorridorId={activeCorridorId}
         onSelectCorridor={handleSelectCorridor}
+        onResetOverview={handleResetOverview}
+        stories={SPATIAL_STORIES}
+        activeStoryId={activeStoryId}
+        onSelectStory={handleActivateStory}
         theme={theme}
         onCycleTheme={handleCycleTheme}
         onOpenPulse={handleOpenPulse}
@@ -731,10 +892,158 @@ export function App() {
       />
 
       <main
-        className={`workspace${selectedFacility ? " workspace--drawer-open" : ""}`}
+        className={`workspace${selectedFacility ? " workspace--drawer-open" : ""}${
+          parcelFocusMode ? " workspace--parcel-focus" : ""
+        }`}
       >
+        <div
+          className={`map-stage${
+            pinnedFacilities.length > 0 ? " map-stage--has-compare" : ""
+          }`}
+        >
+          {bundleError && (
+            <div className="workspace-error-banner glass-surface" role="alert">
+              <AlertTriangle size={15} aria-hidden="true" />
+              <span>Could not load the campus index: {bundleError}</span>
+              <button
+                type="button"
+                className="workspace-retry-btn"
+                onClick={loadInitialData}
+              >
+                <RefreshCw size={12} aria-hidden="true" />
+                <span>Retry</span>
+              </button>
+            </div>
+          )}
+
+          <MapCanvas
+            facilities={filteredFacilities}
+            footprints={footprints}
+            isoRegions={isoRegions}
+            stations={stations}
+            gridFeed={gridFeed}
+            selectedFacility={selectedFacility}
+            selectedFacilityId={selectedFacilityId}
+            basemap={basemap}
+            resolvedTheme={resolvedTheme}
+            lens={lens}
+            radarWindow={radarWindow}
+            legendOpen={legendOpen}
+            initialView={initial.view}
+            fitUsOnLoad={!initial.hasExplicitCoords && !initial.facilityId}
+            flyRequest={flyRequest}
+            railOpen={railOpen}
+            drawerOpen={Boolean(selectedFacility) && !parcelFocusMode}
+            mobileDetent={mobileDetent}
+            hasCompareDock={pinnedFacilities.length > 0}
+            onNeedFootprints={ensureNationalFootprints}
+            onSelectFacility={handleSelectFacility}
+            onViewChange={handleViewChange}
+          />
+
+          {/* Bottom-Left Floating National Ledger & Legend Capsule */}
+          {!railOpen && (
+            <div className="bottom-left-capsule-row">
+              {bundleLoading && facilities.length === 0 ? (
+                <div className="ledger-capsule glass-capsule" aria-live="polite">
+                  <span className="ledger-loading-dot" aria-hidden="true" />
+                  <span>Loading US campuses…</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="ledger-capsule glass-capsule"
+                  onClick={() => setRailOpen(true)}
+                  aria-label="Open Explore directory to inspect viewport capacity totals"
+                  title="Click to open Explore directory"
+                >
+                  <span className="ledger-mini-bar" aria-hidden="true">
+                    <span className="ledger-bar-op" style={{ width: pct(opMw) }} />
+                    <span
+                      className="ledger-bar-plan"
+                      style={{ width: pct(planMw - opMw) }}
+                    />
+                    <span className="ledger-bar-reported" style={{ width: pct(repMw) }} />
+                  </span>
+                  <span className="ledger-capsule-stats mono">
+                    <span className="map-stat-op">{formatGwOrMw(opMw)} live</span>
+                    <span className="hud-sep" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="map-stat-plan">{formatGwOrMw(planMw)} plan</span>
+                    {repMw > 0 && (
+                      <>
+                        <span className="hud-sep" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="map-stat-prop">
+                          +{formatGwOrMw(repMw)} reported
+                        </span>
+                      </>
+                    )}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className={`legend-toggle-pill glass-capsule${
+                  legendOpen ? " legend-toggle-pill--active" : ""
+                }`}
+                onClick={() => setLegendOpen((prev) => !prev)}
+                aria-expanded={legendOpen}
+                aria-label="Toggle map legend"
+                title="Map symbols & color legend"
+              >
+                <MapIcon size={13} aria-hidden="true" />
+                <span>Legend</span>
+              </button>
+            </div>
+          )}
+
+          {/* Floating Guided Spatial Story Card */}
+          {activeStory && (
+            <StoryPlayer
+              stories={SPATIAL_STORIES}
+              activeStory={activeStory}
+              activeIndex={activeStoryIndex}
+              onSelectIndex={(idx) => {
+                const s = SPATIAL_STORIES[idx];
+                if (s) handleActivateStory(s.id);
+              }}
+              onAction={handleStoryAction}
+              onClose={handleCloseStory}
+            />
+          )}
+
+          <CompareDock
+            pinnedFacilities={pinnedFacilities}
+            onRemove={(id) =>
+              setCompareIds((prev) => prev.filter((item) => item !== id))
+            }
+            onClear={() => {
+              setCompareIds([]);
+              setCompareModalOpen(false);
+            }}
+            onOpenMatrix={() => setCompareModalOpen(true)}
+          />
+
+          {/* Bottom-Center Floating Optical Lens Dock */}
+          {!parcelFocusMode && (
+            <LensDock
+              lens={lens}
+              onLensChange={setLens}
+              radarWindow={radarWindow}
+              onRadarWindowChange={setRadarWindow}
+              dockShifted={Boolean(selectedFacility)}
+            />
+          )}
+        </div>
+
+        {/* Floating Left Explore Sheet */}
         {railOpen && (
           <DirectoryRail
+            loading={bundleLoading && facilities.length === 0}
             onCollapse={handleToggleRail}
             visibleFacilities={visibleFacilities}
             totalFilteredCount={filteredFacilities.length}
@@ -750,119 +1059,7 @@ export function App() {
           />
         )}
 
-        <div
-          className={`map-stage${
-            pinnedFacilities.length > 0 ? " map-stage--has-compare" : ""
-          }`}
-        >
-          {bundleError && (
-            <div className="workspace-error-banner" role="alert">
-              <AlertTriangle size={15} aria-hidden="true" />
-              <span>Could not load the campus index: {bundleError}</span>
-              <button
-                type="button"
-                className="workspace-retry-btn"
-                onClick={loadInitialData}
-              >
-                <RefreshCw size={12} aria-hidden="true" />
-                <span>Retry</span>
-              </button>
-            </div>
-          )}
-
-          {bundleLoading && facilities.length === 0 && (
-            <div className="workspace-loading-pill" aria-live="polite">
-              Loading campuses…
-            </div>
-          )}
-
-          {!railOpen && (
-            <div className="map-collapsed-bar">
-              <button
-                type="button"
-                className="rail-collapsed-tab"
-                onClick={handleToggleRail}
-                aria-label="Open facility directory and filters"
-              >
-                <ChevronRight size={14} aria-hidden="true" />
-                <span>Directory</span>
-                <span className="rail-tab-count mono">
-                  {formatNumber(visibleFacilities.length)}
-                </span>
-              </button>
-
-              <div className="map-collapsed-stats mono" aria-label="Viewport totals">
-                <span className="map-stat-op">
-                  {formatGwOrMw(viewportMetrics.verifiedOperationalMw)} operating
-                </span>
-                <span className="hud-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span className="map-stat-plan">
-                  {formatGwOrMw(viewportMetrics.verifiedPlannedMw)} planned
-                </span>
-                {viewportMetrics.reportedOrProposedMw > 0 && (
-                  <>
-                    <span className="hud-sep" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="map-stat-prop">
-                      +{formatGwOrMw(viewportMetrics.reportedOrProposedMw)} reported
-                    </span>
-                  </>
-                )}
-                <span className="hud-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span className="map-stat-warn">
-                  {viewportMetrics.contestedOrMoratoriumCount} contested
-                </span>
-              </div>
-            </div>
-          )}
-
-          <MapCanvas
-            facilities={filteredFacilities}
-            footprints={footprints}
-            isoRegions={isoRegions}
-            stations={stations}
-            gridFeed={gridFeed}
-            selectedFacility={selectedFacility}
-            selectedFacilityId={selectedFacilityId}
-            basemap={basemap}
-            previousBasemap={previousBasemap}
-            onBasemapChange={handleBasemapChange}
-            onRestoreBasemap={handleRestoreBasemap}
-            resolvedTheme={resolvedTheme}
-            lens={lens}
-            onLensChange={setLens}
-            radarWindow={radarWindow}
-            onRadarWindowChange={setRadarWindow}
-            initialView={initial.view}
-            fitUsOnLoad={!initial.hasExplicitCoords && !initial.facilityId}
-            flyRequest={flyRequest}
-            railOpen={railOpen}
-            drawerOpen={Boolean(selectedFacility)}
-            mobileDetent={mobileDetent}
-            hasCompareDock={pinnedFacilities.length > 0}
-            onNeedFootprints={ensureNationalFootprints}
-            onSelectFacility={handleSelectFacility}
-            onViewChange={handleViewChange}
-          />
-
-          <CompareDock
-            pinnedFacilities={pinnedFacilities}
-            onRemove={(id) =>
-              setCompareIds((prev) => prev.filter((item) => item !== id))
-            }
-            onClear={() => {
-              setCompareIds([]);
-              setCompareModalOpen(false);
-            }}
-            onOpenMatrix={() => setCompareModalOpen(true)}
-          />
-        </div>
-
+        {/* Floating Right Dossier Sheet / Parcel Focus Card */}
         {selectedFacility && (
           <FacilityDrawer
             indexItem={selectedFacility}
@@ -877,12 +1074,18 @@ export function App() {
             isPinnedCompare={compareIds.includes(selectedFacility.id)}
             compareDisabled={compareIds.length >= 3}
             mobileDetent={mobileDetent}
+            parcelFocusMode={parcelFocusMode}
             onToggleMobileDetent={() =>
               setMobileDetent((d) => (d === "peek" ? "expanded" : "peek"))
             }
             onToggleCompare={handleToggleCompare}
             onInspectParcel={handleInspectParcel}
-            onClose={() => setSelectedFacilityId(null)}
+            onExitParcelFocus={handleExitParcelFocus}
+            onExpandFromParcelFocus={() => setParcelFocusMode(false)}
+            onClose={() => {
+              setParcelFocusMode(false);
+              setSelectedFacilityId(null);
+            }}
           />
         )}
       </main>

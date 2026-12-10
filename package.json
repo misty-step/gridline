@@ -1,6 +1,6 @@
 {
   "name": "undercurrent",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Undercurrent \u2014 a live atlas of the power and water behind US data centers",

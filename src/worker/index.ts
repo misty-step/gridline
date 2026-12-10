@@ -531,7 +531,7 @@ export async function handleRequest(
       status: "ok",
       service: "undercurrent",
       environment: env.ENVIRONMENT ?? "production",
-      release: env.RELEASE ?? "1.1.0",
+      release: env.RELEASE ?? "2.0.0",
       facilityCount: summary.totalFacilities,
       statesCovered: summary.statesCovered,
       verifiedOperationalMwTotal: summary.verifiedOperationalMwTotal,

@@ -146,7 +146,7 @@ export function LivePulseModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal-panel modal-panel--wide" ref={panelRef} tabIndex={-1}>
+      <div className="modal-panel modal-panel--wide glass-sheet" ref={panelRef} tabIndex={-1}>
         <div className="modal-header">
           <div className="modal-title-group">
             <Radio size={16} aria-hidden="true" />

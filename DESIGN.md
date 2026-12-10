@@ -16,11 +16,18 @@ Theme follows the operating system by default; the top bar cycles dark, light an
 
 ## Layout
 
-- **One top bar** (`--topbar-height`): wordmark, search (`/` focuses it), the four lenses (Capacity, Water, Grid, Activity), Jump to, Live, Export, theme.
-- **Three columns at 1280px and wider**: directory rail (`--rail-width`), map, campus dossier (`--drawer-width`). They are flex siblings and never overlap.
-- **Below 1280px** opening a dossier collapses the rail to a single button. **At 768px and below** the dossier is a two-stop bottom sheet (42% and 88% of the viewport) and touch targets are at least 44px.
-- **The rail opens with the view ledger**: operating, verified planned and reported-only capacity for the campuses in the current map view, a proportional bar of the three, then disclosed water and counts of undisclosed and contested campuses.
-- **Map overlays use the HUD tokens**, which stay dark in both themes so they read over paper, dark vector tiles and satellite imagery. The legend is generated from the same palette object that paints the map, so the two cannot disagree.
+Undercurrent is a full-bleed map canvas with floating Liquid Glass controls and serene frosted-matte reading sheets (`--bg-surface-glass`), built around four progressive-disclosure levels:
+
+- **Level 0 (National canvas & floating capsules):** On cold load, the 50-state map fills the viewport. Four detached optical-glass islands float with `>= 8px` separation:
+  - Top-left command capsule (`--capsule-height`): Undercurrent mark, instant search (`/` focuses it) with suggestion popover, and Explore toggle.
+  - Top-right action cluster (`--dock-height`): Live, Stories, Map, and Theme controls.
+  - Bottom-center lens dock (`--dock-height`): Capacity, Water, Grid, and Activity choices with a sliding optical-glass thumb (`--glass-thumb-bg`, `--glass-thumb-border`).
+  - Bottom-left national ledger & legend capsule: quiet loading notice until ready, then proportional operating / planned / reported-only bar and Legend toggle.
+- **Level 1 (Floating sheet or quick peek):** Opening Explore unfolds a floating left directory sheet (`--rail-width`, `--sheet-inset` from viewport edges). Hovering clusters or campuses shows a crisp translucent peek card.
+- **Level 2 (Progressive dossier):** Selecting a campus opens a floating right dossier sheet (`--drawer-width`) and auto-closes Explore below `1560px` so the map stays unobstructed. Above the fold stays concise: title, primary View site action, 4 core KPIs, and a 1-line expandable Live conditions strip; deeper fields organize cleanly into Overview, Power & Water, and Record & Views tabs. **At 768px and below**, sheets dock from the bottom (`42%` peek and `88%` full) with touch targets at least `44px`.
+- **Level 3 (Immersive parcel mode):** Inspecting a site zooms to high-resolution imagery and collapses chrome into a compact floating Parcel Card so real building footprints fill the canvas.
+- **Optical glass vs. frosted reading surfaces:** Floating controls use translucent optical glass (`--glass-bg`, `--glass-blur`, `--glass-saturate`, directional `--glass-specular` highlight, `--glass-border`, `--glass-shadow`). Long-form reading sheets and modals use high-legibility frosted glass (`--bg-surface-glass`) backed by `--bg-surface-elevated` so WCAG AA contrast holds over bright satellite roofs as well as dark vector tiles.
+- **Map overlays use the HUD tokens**, which stay dark in both themes so cluster pills and parcel reticles read cleanly over paper, dark vector tiles and satellite imagery. The legend matches the active map palette object.
 
 ## Typography
 
@@ -50,10 +57,12 @@ Theme follows the operating system by default; the top bar cycles dark, light an
 
 | Token | Value |
 | --- | --- |
-| `--radius-xs` | `2px` |
-| `--radius-sm` | `3px` |
-| `--radius-md` | `4px` |
-| `--radius-lg` | `6px` |
+| `--radius-xs` | `4px` |
+| `--radius-sm` | `6px` |
+| `--radius-md` | `10px` |
+| `--radius-lg` | `14px` |
+| `--radius-xl` | `20px` |
+| `--radius-2xl` | `26px` |
 | `--radius-full` | `999px` |
 | `--space-1` | `4px` |
 | `--space-2` | `8px` |
@@ -62,12 +71,16 @@ Theme follows the operating system by default; the top bar cycles dark, light an
 | `--space-5` | `20px` |
 | `--space-6` | `24px` |
 | `--space-8` | `32px` |
-| `--topbar-height` | `48px` |
-| `--rail-width` | `320px` |
-| `--drawer-width` | `456px` |
+| `--capsule-height` | `48px` |
+| `--dock-height` | `40px` |
+| `--sheet-inset` | `12px` |
+| `--rail-width` | `348px` |
+| `--drawer-width` | `432px` |
 | `--ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` |
+| `--ease-spring` | `cubic-bezier(0.22, 1, 0.36, 1)` |
 | `--duration-fast` | `120ms` |
 | `--duration-base` | `180ms` |
+| `--duration-slow` | `280ms` |
 | `--z-map` | `0` |
 | `--z-hud` | `10` |
 | `--z-controls` | `20` |
@@ -78,7 +91,7 @@ Theme follows the operating system by default; the top bar cycles dark, light an
 | `--z-modal` | `70` |
 | `--z-tooltip` | `80` |
 
-Motion is limited to state feedback: hover and press transitions at `--duration-fast`, the ledger bar and modal entrance at `--duration-base` with `--ease-out`. Data stays still while it is being read. `prefers-reduced-motion: reduce` removes transitions, animations and map fly-to easing.
+Motion stays calm and purposeful: hover and press feedback at `--duration-fast`, sliding lens indicator and sheet entrances at `--duration-base` to `--duration-slow` with `--ease-spring` or `--ease-out`. Data stays still while it is being read. `prefers-reduced-motion: reduce` removes transitions, animations and map fly-to easing.
 
 ## Surfaces, borders, text, accent
 
@@ -87,10 +100,22 @@ Motion is limited to state feedback: hover and press transitions at `--duration-
 | `--bg-canvas` | `#e6e9ed` | `#05080c` |
 | `--bg-surface` | `#f5f6f8` | `#0a0f15` |
 | `--bg-surface-elevated` | `#ffffff` | `#101721` |
-| `--bg-surface-glass` | `rgba(245, 246, 248, 0.94)` | `rgba(10, 15, 21, 0.92)` |
+| `--bg-surface-glass` | `rgba(248, 250, 252, 0.86)` | `rgba(9, 14, 21, 0.84)` |
 | `--bg-surface-hover` | `#ebeef2` | `#162030` |
 | `--bg-surface-active` | `#dfe4ea` | `#1c2a3d` |
 | `--bg-inset` | `#eceef2` | `#070b10` |
+| `--glass-bg` | `rgba(250, 251, 253, 0.72)` | `rgba(11, 17, 25, 0.68)` |
+| `--glass-bg-elevated` | `rgba(255, 255, 255, 0.84)` | `rgba(15, 23, 34, 0.82)` |
+| `--glass-bg-hover` | `rgba(255, 255, 255, 0.9)` | `rgba(24, 35, 50, 0.82)` |
+| `--glass-bg-active` | `rgba(255, 255, 255, 0.96)` | `rgba(31, 45, 64, 0.92)` |
+| `--glass-border` | `rgba(16, 24, 40, 0.14)` | `rgba(200, 222, 246, 0.16)` |
+| `--glass-specular` | `rgba(255, 255, 255, 0.85)` | `rgba(255, 255, 255, 0.18)` |
+| `--glass-shadow` | `0 10px 30px rgba(16, 24, 40, 0.14), 0 2px 6px rgba(16, 24, 40, 0.08)` | `0 16px 40px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.38)` |
+| `--glass-shadow-hover` | `0 14px 36px rgba(16, 24, 40, 0.18), 0 3px 10px rgba(16, 24, 40, 0.1)` | `0 20px 46px rgba(0, 0, 0, 0.66), 0 4px 12px rgba(0, 0, 0, 0.44)` |
+| `--glass-thumb-bg` | `rgba(255, 255, 255, 0.92)` | `rgba(255, 255, 255, 0.12)` |
+| `--glass-thumb-border` | `rgba(16, 24, 40, 0.14)` | `rgba(220, 236, 255, 0.24)` |
+| `--glass-blur` | `22px` | `22px` |
+| `--glass-saturate` | `185%` | `185%` |
 | `--border-subtle` | `rgba(16, 24, 40, 0.1)` | `rgba(160, 188, 220, 0.1)` |
 | `--border-default` | `rgba(16, 24, 40, 0.2)` | `rgba(160, 188, 220, 0.18)` |
 | `--border-strong` | `rgba(16, 24, 40, 0.52)` | `rgba(160, 188, 220, 0.52)` |

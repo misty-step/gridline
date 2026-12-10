@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0 — 2026-12-09
+
+### Changed
+- **Full-Bleed Floating Liquid Glass Observatory.** Eliminated the fixed top chrome bar and cold-open sidebar wall so the 50-state living map fills the entire viewport on launch. Replaced rigid chrome with detached optical-glass floating capsules (top-left Command Capsule, top-right Action Cluster, bottom-center spring-sliding Optical Lens Dock, and bottom-left National Ledger & Legend Capsule) paired with serene frosted-matte reading sheets.
+- **4-Level Progressive Disclosure & Tabbed Dossier.** Organized campus dossiers cleanly around a 2×2 KPI strip, a 1-line collapsible Live Conditions accordion (expanding smoothly for full NOAA NWS wet-bulb, USGS discharge, and 6-fuel EIA mix), and `Overview`, `Power & Water`, and `Record & Views` tabs. Clicking `View site` enters an unobstructed **Satellite Parcel Focus** mode with a compact floating Parcel Card and one-click `Return to map`.
+- **Collision-Free Macro Cartography.** Tightened macro hub callout sizing, padding buffers, and open-sheet awareness so contiguous-US cluster labels never collide or crowd the viewport, and eliminated the cold-boot `"0 campuses"` empty-state flash.
+
+### Added
+- **Guided Spatial Stories (`Field Notes`).** Five one-click spatial narratives (*Data Center Alley*, *Hyperion in rural Louisiana*, *The water blindspot*, *Nine grids under pressure*, and *Contested permits & moratoriums*) in a floating Story Player with real lens/filter transitions and contextual actions.
+- **Instant Command Search Suggestions.** Typing in the omnibox (`/` shortcut) reveals live keyboard-navigable campus and corridor suggestions without opening the full Explore directory unless requested.
+
 ## 1.1.0 — 2026-11-17
 
 ### Changed

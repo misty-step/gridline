@@ -1,11 +1,11 @@
 /**
  * Capture named UI states as PNGs so a person or an agent can inspect the
  * real rendered app. Needs the dev servers running (`bun run dev:worker` and
- * `bun run dev`) and a local Chrome.
+ * `bun run dev`) and a local Chrome, or pass `--base https://gridline.misty-step.workers.dev`.
  *
- *   bun run capture                      # every state for the viewport, dark, 1440x900
+ *   bun run capture                      # every desktop state, dark, 1440x900
  *   bun run capture --theme light
- *   bun run capture --size 390x844 --states home,mobile-menu
+ *   bun run capture --size 390x844 --states home,explore,dossier,site,live
  *   bun run capture --base http://127.0.0.1:8788 --out out/ui
  *
  * Console errors and page errors are printed and make the run exit 1.
@@ -30,59 +30,71 @@ const base = arg("base", "http://localhost:5173");
 const theme = arg("theme", "dark");
 const [width, height] = arg("size", "1440x900").split("x").map(Number);
 const outDir = resolve(arg("out", "out/ui"));
-const settleMs = 2500;
+const settleMs = 2200;
 
-const isPhone = width <= 768;
-
-// The phone layout keeps the lenses on the map and the directory behind a tab.
 const lens = (label: string) => (p: Page) =>
-  isPhone
-    ? p.locator(`.map-mobile-group button[title="${label}"]`).click()
-    : p.locator(".segmented-group").getByRole("button", { name: label, exact: true }).click();
+  p.locator(".lens-dock").getByRole("button", { name: label, exact: true }).click();
+
+async function openExplore(p: Page): Promise<void> {
+  const exploreBtn = p.getByRole("button", { name: "Toggle facility directory and filters" });
+  const expanded = await exploreBtn.getAttribute("aria-expanded");
+  if (expanded !== "true") {
+    await exploreBtn.click();
+  }
+  await p.locator(".facility-card-main").first().waitFor();
+}
 
 async function firstCampus(p: Page): Promise<void> {
-  if (isPhone) await p.locator(".rail-collapsed-tab").click();
+  await openExplore(p);
   await p.locator(".facility-card-main").first().click();
+  await p.locator(".drawer-title").waitFor();
 }
 
 /** Each state starts from a fresh page load, so states never depend on order. */
 const STATES: Record<string, (page: Page) => Promise<void>> = {
   home: async () => {},
+  explore: openExplore,
+  stories: async (p) => {
+    await p.getByRole("button", { name: "Guided spatial stories" }).click();
+    await p.locator(".story-menu-item").nth(1).click();
+    await p.waitForTimeout(1600);
+  },
   "lens-water": lens("Water"),
   "lens-grid": lens("Grid"),
   "lens-activity": lens("Activity"),
-  search: (p) => p.getByRole("searchbox").fill("meta"),
+  search: async (p) => {
+    const input = p.getByRole("searchbox");
+    await input.click();
+    await input.fill("hyperion");
+  },
   filters: async (p) => {
-    if (isPhone) await p.locator(".rail-collapsed-tab").click();
+    await openExplore(p);
     await p.getByRole("button", { name: /^Filters/ }).click();
   },
-  dossier: firstCampus,
+  dossier: async (p) => {
+    await firstCampus(p);
+    await p.locator(".live-accordion-trigger").click();
+  },
+  "dossier-tabs": async (p) => {
+    await firstCampus(p);
+    await p.locator(".dossier-tabs").getByRole("tab", { name: "Power & Water" }).click();
+  },
   site: async (p) => {
     await firstCampus(p);
     await p.getByRole("button", { name: "View site" }).click();
-    await p.waitForTimeout(4000);
+    await p.waitForTimeout(3600);
   },
   compare: async (p) => {
-    if (isPhone) await p.locator(".rail-collapsed-tab").click();
+    await openExplore(p);
     await p.locator(".card-pin-btn").nth(0).click();
     await p.locator(".card-pin-btn").nth(1).click();
-    // On a phone the directory covers the compare dock until it is closed.
-    if (isPhone) await p.getByRole("button", { name: "Collapse directory" }).click();
+    await p.getByRole("button", { name: "Collapse directory" }).click();
     await p.getByRole("button", { name: "Compare", exact: true }).click();
   },
-  live: async (p) => {
-    if (isPhone) await p.locator(".topbar-mobile-btn").click();
-    await p.getByRole(isPhone ? "menuitem" : "button", { name: /^Live/ }).first().click();
-  },
-  // Phone only: the overflow menu that holds Jump to, Live, Export and theme.
-  "mobile-menu": (p) => p.locator(".topbar-mobile-btn").click(),
+  live: (p) => p.getByRole("button", { name: "Open live grid dispatch and filings" }).click(),
 };
 
-const defaultStates = Object.keys(STATES).filter(
-  (name) => isPhone || name !== "mobile-menu",
-);
-
-const requested = arg("states", defaultStates.join(","))
+const requested = arg("states", Object.keys(STATES).join(","))
   .split(",")
   .filter((name) => {
     if (STATES[name]) return true;
@@ -120,8 +132,7 @@ for (const name of requested) {
   });
   try {
     await page.goto(`${base}/?theme=${theme}`);
-    await page.locator(".facility-card-main, .rail-collapsed-tab").first().waitFor();
-    await page.locator(".rail-title, .rail-tab-count").first().waitFor();
+    await page.locator(".ledger-mini-bar, .legend-toggle-pill").first().waitFor({ timeout: 15000 });
     await page.waitForTimeout(settleMs);
     await STATES[name](page);
     await page.waitForTimeout(settleMs);

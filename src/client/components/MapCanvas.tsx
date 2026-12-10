@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Crosshair, Layers, RotateCcw } from "lucide-react";
+import { Crosshair } from "lucide-react";
 import maplibregl from "maplibre-gl";
 import type {
   ActivityWindow,
@@ -12,14 +12,11 @@ import type {
   LiveStationWeather,
 } from "@shared/types";
 import {
-  BASEMAP_OPTIONS,
   ESRI_WORLD_IMAGERY_TILES,
   getMapPalette,
   ISO_ORDER,
   LAZY_FOOTPRINTS_ZOOM,
-  LENS_OPTIONS,
   type MapColorPalette,
-  RADAR_WINDOW_OPTIONS,
   TIER_MACRO_MAX_ZOOM,
   TIER_PARCEL_MIN_ZOOM,
   US_CONTIGUOUS_BOUNDS,
@@ -37,7 +34,6 @@ import {
   CATALOG_TIER_SHORT_LABELS,
   computeCleanSharePct,
   COOLING_SHORT_LABELS,
-  formatCoordHud,
   formatGw,
   formatGwOrMw,
   formatMw,
@@ -87,14 +83,10 @@ interface MapCanvasProps {
   selectedFacility: FacilityIndexItem | null;
   selectedFacilityId: string | null;
   basemap: BasemapMode;
-  previousBasemap: BasemapMode | null;
-  onBasemapChange: (basemap: BasemapMode) => void;
-  onRestoreBasemap: () => void;
   resolvedTheme: ResolvedTheme;
   lens: AnalyticalLens;
-  onLensChange: (lens: AnalyticalLens) => void;
   radarWindow: ActivityWindow;
-  onRadarWindowChange: (window: ActivityWindow) => void;
+  legendOpen: boolean;
   initialView: MapViewState;
   fitUsOnLoad: boolean;
   flyRequest: MapFlyRequest | null;
@@ -126,12 +118,6 @@ function getZoomTier(zoom: number): ZoomTier {
   if (zoom < TIER_MACRO_MAX_ZOOM) return "macro";
   if (zoom < TIER_PARCEL_MIN_ZOOM) return "regional";
   return "parcel";
-}
-
-function getZoomTierLabel(tier: ZoomTier): string {
-  if (tier === "macro") return "National";
-  if (tier === "regional") return "Regional";
-  return "Parcel";
 }
 
 function buildRasterStyle(
@@ -486,14 +472,10 @@ export function MapCanvas({
   selectedFacility,
   selectedFacilityId,
   basemap,
-  previousBasemap,
-  onBasemapChange,
-  onRestoreBasemap,
   resolvedTheme,
   lens,
-  onLensChange,
   radarWindow,
-  onRadarWindowChange,
+  legendOpen,
   initialView,
   fitUsOnLoad,
   flyRequest,
@@ -510,7 +492,6 @@ export function MapCanvas({
   const clusterMarkersRef = useRef<maplibregl.Marker[]>([]);
   const pointReticleMarkerRef = useRef<maplibregl.Marker | null>(null);
   const hoveredIsoIdRef = useRef<string | null>(null);
-  const pointerOverMapRef = useRef<boolean>(false);
   const didInitialUsFitRef = useRef<boolean>(false);
   const clustersRef = useRef<MarketClusterSummary[]>([]);
   const renderClusterMarkersRef = useRef<() => void>(() => {});
@@ -518,10 +499,6 @@ export function MapCanvas({
   onNeedFootprintsRef.current = onNeedFootprints;
 
   const [zoom, setZoom] = useState<number>(initialView.zoom);
-  const [cursorCoord, setCursorCoord] = useState<[number, number]>([
-    initialView.lng,
-    initialView.lat,
-  ]);
   const [hoveredFacility, setHoveredFacility] =
     useState<HoveredFacilityState | null>(null);
   const [hoveredFootprint, setHoveredFootprint] =
@@ -529,7 +506,6 @@ export function MapCanvas({
   const [hoveredCluster, setHoveredCluster] =
     useState<HoveredClusterState | null>(null);
   const [hoveredIso, setHoveredIso] = useState<HoveredIsoState | null>(null);
-  const [mobileLegendOpen, setMobileLegendOpen] = useState(false);
   const [styleVersion, setStyleVersion] = useState(0);
 
   const facilitiesByIdRef = useRef<Map<string, FacilityIndexItem>>(new Map());
@@ -1482,9 +1458,6 @@ export function MapCanvas({
       if (z >= LAZY_FOOTPRINTS_ZOOM) {
         onNeedFootprintsRef.current();
       }
-      if (!pointerOverMapRef.current) {
-        setCursorCoord([c.lng, c.lat]);
-      }
       renderClusterMarkersRef.current();
       onViewChangeRef.current(
         {
@@ -1514,8 +1487,8 @@ export function MapCanvas({
           ],
           {
             padding: isMobile
-              ? { top: 68, bottom: 72, left: 20, right: 20 }
-              : { top: 56, bottom: 52, left: 32, right: 32 },
+              ? { top: 76, bottom: 88, left: 16, right: 16 }
+              : { top: 78, bottom: 76, left: 32, right: 32 },
             maxZoom: 4.9,
             duration: 0,
           },
@@ -1538,10 +1511,6 @@ export function MapCanvas({
       if (z >= LAZY_FOOTPRINTS_ZOOM) {
         onNeedFootprintsRef.current();
       }
-      if (!pointerOverMapRef.current) {
-        const c = map.getCenter();
-        setCursorCoord([c.lng, c.lat]);
-      }
     });
 
     map.on("moveend", emitBounds);
@@ -1551,8 +1520,6 @@ export function MapCanvas({
 
     map.on("mousemove", (e) => {
       if (!canPointerHover()) return;
-      pointerOverMapRef.current = true;
-      setCursorCoord([e.lngLat.lng, e.lngLat.lat]);
 
       const queryLayers = [
         "facilities-planned-ring",
@@ -1667,9 +1634,6 @@ export function MapCanvas({
     });
 
     const handleLeave = () => {
-      pointerOverMapRef.current = false;
-      const c = map.getCenter();
-      setCursorCoord([c.lng, c.lat]);
       map.getCanvas().style.cursor = "";
       clearHoverStates();
     };
@@ -1999,11 +1963,12 @@ export function MapCanvas({
 
     const canvasW = containerRef.current?.clientWidth ?? 1100;
     const canvasH = containerRef.current?.clientHeight ?? 800;
-    const isNarrow = canvasW < 500;
-    const topSafe = isNarrow ? 58 : 54;
-    const bottomSafe = canvasH - (isNarrow ? 92 : 58);
-    const minX = 10;
-    const maxX = canvasW - 10;
+    const isNarrow = canvasW < 540;
+    const topSafe = isNarrow ? 76 : 78;
+    const bottomSafe = canvasH - (isNarrow ? 98 : 96);
+    const minX = railOpenRef.current && canvasW > 960 ? 372 : 16;
+    const maxX = drawerOpenRef.current && canvasW > 960 ? canvasW - 456 : canvasW - 16;
+    const maxCallouts = isNarrow ? 6 : 12;
 
     const multiSite = clustersRef.current.filter((c) => c.facilityCount >= 2);
     const candidatePool =
@@ -2029,9 +1994,9 @@ export function MapCanvas({
     const markers: maplibregl.Marker[] = [];
 
     for (const c of sorted) {
-      if (markers.length >= 22) break;
+      if (markers.length >= maxCallouts) break;
       const pt = map.project(c.coordinates);
-      if (pt.x < -12 || pt.x > canvasW + 12 || pt.y < topSafe || pt.y > bottomSafe) {
+      if (pt.x < minX - 16 || pt.x > maxX + 16 || pt.y < topSafe || pt.y > bottomSafe) {
         continue;
       }
 
@@ -2073,8 +2038,9 @@ export function MapCanvas({
       const metaText = metaParts.map(([text]) => text).join(" · ");
 
       const estChars = Math.max(shortName.length, metaText.length);
-      const boxW = Math.max(96, Math.min(230, estChars * 6.3 + 22));
-      const boxH = 38;
+      const boxW = Math.max(114, Math.min(248, estChars * 7.5 + 34));
+      const boxH = 44;
+      const gap = 12;
 
       const candidates: Array<{
         anchor: maplibregl.PositionAnchor;
@@ -2085,40 +2051,40 @@ export function MapCanvas({
           anchor: "top",
           offset: [0, 12],
           box: {
-            left: pt.x - boxW / 2 - 4,
-            right: pt.x + boxW / 2 + 4,
-            top: pt.y + 10,
-            bottom: pt.y + 10 + boxH + 6,
+            left: pt.x - boxW / 2 - gap,
+            right: pt.x + boxW / 2 + gap,
+            top: pt.y + 10 - 2,
+            bottom: pt.y + 10 + boxH + gap,
           },
         },
         {
           anchor: "bottom",
           offset: [0, -12],
           box: {
-            left: pt.x - boxW / 2 - 4,
-            right: pt.x + boxW / 2 + 4,
-            top: pt.y - 10 - boxH - 6,
-            bottom: pt.y - 10,
+            left: pt.x - boxW / 2 - gap,
+            right: pt.x + boxW / 2 + gap,
+            top: pt.y - 10 - boxH - gap,
+            bottom: pt.y - 10 + 2,
           },
         },
         {
           anchor: "left",
           offset: [14, 0],
           box: {
-            left: pt.x + 12,
-            right: pt.x + 12 + boxW + 6,
-            top: pt.y - boxH / 2 - 4,
-            bottom: pt.y + boxH / 2 + 4,
+            left: pt.x + 10,
+            right: pt.x + 14 + boxW + gap,
+            top: pt.y - boxH / 2 - gap,
+            bottom: pt.y + boxH / 2 + gap,
           },
         },
         {
           anchor: "right",
           offset: [-14, 0],
           box: {
-            left: pt.x - 12 - boxW - 6,
-            right: pt.x - 12,
-            top: pt.y - boxH / 2 - 4,
-            bottom: pt.y + boxH / 2 + 4,
+            left: pt.x - 14 - boxW - gap,
+            right: pt.x - 10,
+            top: pt.y - boxH / 2 - gap,
+            bottom: pt.y + boxH / 2 + gap,
           },
         },
       ];
@@ -2216,7 +2182,7 @@ export function MapCanvas({
       clusterMarkersRef.current.forEach((m) => m.remove());
       clusterMarkersRef.current = [];
     };
-  }, [clusters, tier, lens]);
+  }, [clusters, tier, lens, railOpen, drawerOpen]);
 
   // Locator reticle over imagery for point_only campuses at parcel zoom (z >= 11.8)
   const showPointReticle = useMemo(() => {
@@ -2274,7 +2240,6 @@ export function MapCanvas({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !flyRequest) return;
-    pointerOverMapRef.current = false;
 
     const isMobile =
       typeof window !== "undefined" && window.innerWidth <= 768;
@@ -2282,12 +2247,12 @@ export function MapCanvas({
       isMobile && drawerOpenRef.current && mobileDetentRef.current === "peek"
         ? Math.round(window.innerHeight * 0.42)
         : isMobile
-          ? 64
-          : 44;
+          ? 88
+          : 76;
 
     const padding = isMobile
-      ? { top: 56, bottom: bottomSheetPad, left: 18, right: 18 }
-      : { top: 52, bottom: 48, left: 28, right: 28 };
+      ? { top: 76, bottom: bottomSheetPad, left: 16, right: 16 }
+      : { top: 78, bottom: bottomSheetPad, left: 32, right: 32 };
 
     const reduced = prefersReducedMotion();
 
@@ -2307,7 +2272,6 @@ export function MapCanvas({
     }
 
     if (flyRequest.center) {
-      setCursorCoord(flyRequest.center);
       map.flyTo({
         center: flyRequest.center,
         zoom: flyRequest.zoom ?? map.getZoom(),
@@ -2354,73 +2318,10 @@ export function MapCanvas({
         aria-label="Interactive US Data Center Infrastructure Map"
       />
 
-      {/* Mobile-Only Map Floating Lens & Basemap Strip */}
-      <div
-        className="map-mobile-bar"
-        role="region"
-        aria-label="Map analytical lens and basemap"
-      >
-        <div className="map-mobile-group" role="group" aria-label="Analytical Lens">
-          {LENS_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              className={`map-float-btn${lens === opt.id ? " map-float-btn--active" : ""}`}
-              onClick={() => onLensChange(opt.id)}
-              aria-pressed={lens === opt.id}
-              title={opt.label}
-            >
-              {opt.mobileLabel}
-            </button>
-          ))}
-        </div>
-
-        <div className="map-mobile-group" role="group" aria-label="Basemap Style">
-          {BASEMAP_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              className={`map-float-btn${
-                basemap === opt.id ? " map-float-btn--active" : ""
-              }`}
-              onClick={() => onBasemapChange(opt.id)}
-              aria-pressed={basemap === opt.id}
-              title={opt.label}
-            >
-              {opt.mobileLabel}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Activity Lens Floating Time-Window Selector */}
-      {lens === "activity" && (
-        <div
-          className="map-activity-window"
-          role="group"
-          aria-label="Activity Radar Window"
-        >
-          <span className="map-activity-tag">Activity in</span>
-          {RADAR_WINDOW_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              className={`map-float-btn mono${
-                radarWindow === opt.id ? " map-float-btn--active" : ""
-              }`}
-              aria-pressed={radarWindow === opt.id}
-              onClick={() => onRadarWindowChange(opt.id)}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      )}
-
       {/* Grid Lens Live ISO Telemetry Summary Pills */}
       {lens === "grid" && liveGridRegionsSummary.length > 0 && (
         <div
-          className="map-grid-telemetry-bar mono"
+          className="map-grid-telemetry-bar glass-surface mono"
           aria-label="Live ISO dispatch summary"
         >
           <span className="map-grid-label">Live demand · clean share</span>
@@ -2434,70 +2335,14 @@ export function MapCanvas({
         </div>
       )}
 
-      {/* Top-Right Map Layers (Basemap) & Live Coordinate HUD */}
-      <div className="map-top-right">
-        <div
-          className="map-basemap-pill"
-          role="group"
-          aria-label="Basemap Style"
-        >
-          <span className="map-basemap-icon" aria-hidden="true">
-            <Layers size={12} />
+      {showPointReticle && selectedFacility && (
+        <div className="map-point-only-hud glass-surface mono">
+          <Crosshair size={12} aria-hidden="true" />
+          <span>
+            No traced footprint for {selectedFacility.name}. Location is verified.
           </span>
-          {BASEMAP_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              className={`map-float-btn${
-                basemap === opt.id ? " map-float-btn--active" : ""
-              }`}
-              onClick={() => onBasemapChange(opt.id)}
-              aria-pressed={basemap === opt.id}
-            >
-              {opt.label}
-            </button>
-          ))}
-          {previousBasemap && previousBasemap !== basemap && (
-            <button
-              type="button"
-              className="map-float-btn map-float-btn--restore"
-              onClick={onRestoreBasemap}
-              title={`Return to ${previousBasemap} basemap`}
-            >
-              <RotateCcw size={11} aria-hidden="true" />
-              <span>{previousBasemap === "vector" ? "Vector" : previousBasemap}</span>
-            </button>
-          )}
         </div>
-
-        <div className="map-hud-pill" aria-live="polite">
-          <span className="hud-tier mono">{getZoomTierLabel(tier)}</span>
-          <span className="hud-coord mono">
-            {formatCoordHud(cursorCoord[0], cursorCoord[1], zoom)}
-          </span>
-          <span className="hud-zoom-mobile mono">z {zoom.toFixed(1)}</span>
-        </div>
-
-        {showPointReticle && selectedFacility && (
-          <div className="map-point-only-hud mono">
-            <Crosshair size={12} aria-hidden="true" />
-            <span>
-              No traced footprint for {selectedFacility.name}. Location is verified.
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Mobile Legend Toggle Chip */}
-      <button
-        type="button"
-        className="map-legend-toggle"
-        onClick={() => setMobileLegendOpen((prev) => !prev)}
-        aria-expanded={mobileLegendOpen}
-        aria-label="Toggle map legend"
-      >
-        Legend
-      </button>
+      )}
 
       <MapLegend
         tier={tier}
@@ -2505,21 +2350,21 @@ export function MapCanvas({
         palette={palette}
         radarWindow={radarWindow}
         onPaper={basemap === "vector" && resolvedTheme === "light"}
-        mobileOpen={mobileLegendOpen}
+        open={legendOpen}
       />
 
       {/* Floating Facility Hover Card (ALL 3 zoom tiers: constellation dots & regional glyphs) */}
       {hoveredFacility && (
         <div
-          className="map-hover-card"
+          className="map-hover-card glass-surface"
           style={{
             left: Math.max(
-              12,
-              Math.min(hoveredFacility.point.x + 16, containerW - 298),
+              16,
+              Math.min(hoveredFacility.point.x + 16, containerW - 304),
             ),
             top: Math.max(
-              52,
-              Math.min(hoveredFacility.point.y - 24, containerH - 200),
+              76,
+              Math.min(hoveredFacility.point.y - 24, containerH - 220),
             ),
           }}
         >
@@ -2589,14 +2434,14 @@ export function MapCanvas({
       {/* Floating Parcel Zone Tooltip (Tier 3) */}
       {hoveredFootprint && !hoveredFacility && (
         <div
-          className="map-hover-card map-hover-card--compact"
+          className="map-hover-card glass-surface map-hover-card--compact"
           style={{
             left: Math.max(
-              12,
+              16,
               Math.min(hoveredFootprint.point.x + 14, containerW - 252),
             ),
             top: Math.max(
-              52,
+              76,
               Math.min(hoveredFootprint.point.y - 20, containerH - 120),
             ),
           }}
@@ -2624,15 +2469,15 @@ export function MapCanvas({
       {/* Floating Cluster Summary Card (Tier 1) */}
       {hoveredCluster && !hoveredFacility && !hoveredFootprint && tier === "macro" && (
         <div
-          className="map-hover-card"
+          className="map-hover-card glass-surface"
           style={{
             left: Math.max(
-              12,
-              Math.min(hoveredCluster.point.x + 16, containerW - 298),
+              16,
+              Math.min(hoveredCluster.point.x + 16, containerW - 304),
             ),
             top: Math.max(
-              52,
-              Math.min(hoveredCluster.point.y - 24, containerH - 190),
+              76,
+              Math.min(hoveredCluster.point.y - 24, containerH - 200),
             ),
           }}
         >
@@ -2698,14 +2543,14 @@ export function MapCanvas({
         tier === "macro" &&
         lens === "grid" && (
           <div
-            className="map-hover-card"
+            className="map-hover-card glass-surface"
             style={{
               left: Math.max(
-                12,
-                Math.min(hoveredIso.point.x + 16, containerW - 298),
+                16,
+                Math.min(hoveredIso.point.x + 16, containerW - 304),
               ),
               top: Math.max(
-                52,
+                76,
                 Math.min(hoveredIso.point.y - 20, containerH - 210),
               ),
             }}

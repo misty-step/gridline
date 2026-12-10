@@ -30,10 +30,12 @@
   --leading-normal: 1.5;
 
   /* Radii */
-  --radius-xs: 2px;
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-2xl: 26px;
   --radius-full: 999px;
 
   /* Spacing */
@@ -46,14 +48,18 @@
   --space-8: 32px;
 
   /* Layout */
-  --topbar-height: 48px;
-  --rail-width: 320px;
-  --drawer-width: 456px;
+  --capsule-height: 48px;
+  --dock-height: 40px;
+  --sheet-inset: 12px;
+  --rail-width: 348px;
+  --drawer-width: 432px;
 
   /* Motion */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --duration-fast: 120ms;
   --duration-base: 180ms;
+  --duration-slow: 280ms;
 
   /* Z-index */
   --z-map: 0;
@@ -66,14 +72,28 @@
   --z-modal: 70;
   --z-tooltip: 80;
 
-  /* Light theme: chart paper */
+  /* Light theme: chart paper & optical glass */
   --bg-canvas: #e6e9ed;
   --bg-surface: #f5f6f8;
   --bg-surface-elevated: #ffffff;
-  --bg-surface-glass: rgba(245, 246, 248, 0.94);
+  --bg-surface-glass: rgba(248, 250, 252, 0.86);
   --bg-surface-hover: #ebeef2;
   --bg-surface-active: #dfe4ea;
   --bg-inset: #eceef2;
+
+  /* Liquid Glass surfaces */
+  --glass-bg: rgba(250, 251, 253, 0.72);
+  --glass-bg-elevated: rgba(255, 255, 255, 0.84);
+  --glass-bg-hover: rgba(255, 255, 255, 0.9);
+  --glass-bg-active: rgba(255, 255, 255, 0.96);
+  --glass-border: rgba(16, 24, 40, 0.14);
+  --glass-specular: rgba(255, 255, 255, 0.85);
+  --glass-shadow: 0 10px 30px rgba(16, 24, 40, 0.14), 0 2px 6px rgba(16, 24, 40, 0.08);
+  --glass-shadow-hover: 0 14px 36px rgba(16, 24, 40, 0.18), 0 3px 10px rgba(16, 24, 40, 0.1);
+  --glass-thumb-bg: rgba(255, 255, 255, 0.92);
+  --glass-thumb-border: rgba(16, 24, 40, 0.14);
+  --glass-blur: 22px;
+  --glass-saturate: 185%;
 
   --border-subtle: rgba(16, 24, 40, 0.1);
   --border-default: rgba(16, 24, 40, 0.2);
@@ -219,15 +239,26 @@
   );
 }
 
-/* Dark theme: deepwater */
+/* Dark theme: deepwater & obsidian optical glass */
 :root[data-resolved-theme="dark"] {
   --bg-canvas: #05080c;
   --bg-surface: #0a0f15;
   --bg-surface-elevated: #101721;
-  --bg-surface-glass: rgba(10, 15, 21, 0.92);
+  --bg-surface-glass: rgba(9, 14, 21, 0.84);
   --bg-surface-hover: #162030;
   --bg-surface-active: #1c2a3d;
   --bg-inset: #070b10;
+
+  --glass-bg: rgba(11, 17, 25, 0.68);
+  --glass-bg-elevated: rgba(15, 23, 34, 0.82);
+  --glass-bg-hover: rgba(24, 35, 50, 0.82);
+  --glass-bg-active: rgba(31, 45, 64, 0.92);
+  --glass-border: rgba(200, 222, 246, 0.16);
+  --glass-specular: rgba(255, 255, 255, 0.18);
+  --glass-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.38);
+  --glass-shadow-hover: 0 20px 46px rgba(0, 0, 0, 0.66), 0 4px 12px rgba(0, 0, 0, 0.44);
+  --glass-thumb-bg: rgba(255, 255, 255, 0.12);
+  --glass-thumb-border: rgba(220, 236, 255, 0.24);
 
   --border-subtle: rgba(160, 188, 220, 0.1);
   --border-default: rgba(160, 188, 220, 0.18);

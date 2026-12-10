@@ -98,9 +98,9 @@ interface MapLegendProps {
   lens: AnalyticalLens;
   palette: MapColorPalette;
   radarWindow: ActivityWindow;
-  /** True when the palette is the dark-on-paper one, so the legend needs a light surface. */
+  /** True when the palette is the dark-on-paper one, so the legend uses light glass. */
   onPaper: boolean;
-  mobileOpen: boolean;
+  open: boolean;
 }
 
 export function MapLegend({
@@ -109,14 +109,13 @@ export function MapLegend({
   palette,
   radarWindow,
   onPaper,
-  mobileOpen,
+  open,
 }: MapLegendProps) {
+  if (!open) return null;
   const entries = legendEntries(tier, lens, palette, radarWindow);
   return (
     <ul
-      className={`map-legend${onPaper ? " map-legend--paper" : ""}${
-        mobileOpen ? " map-legend--mobile-open" : ""
-      }`}
+      className={`map-legend glass-surface${onPaper ? " map-legend--paper" : ""}`}
       aria-label="Map legend"
     >
       {entries.map((entry) => (

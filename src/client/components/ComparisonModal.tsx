@@ -58,7 +58,7 @@ export function CompareDock({
 
   return (
     <div
-      className="compare-dock"
+      className="compare-dock glass-capsule"
       role="region"
       aria-label="Pinned facilities for comparison"
     >
@@ -148,7 +148,7 @@ export function ComparisonModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal-panel modal-panel--wide" ref={panelRef} tabIndex={-1}>
+      <div className="modal-panel modal-panel--wide glass-sheet" ref={panelRef} tabIndex={-1}>
         <div className="modal-header">
           <div className="modal-title-group">
             <GitCompareArrows size={16} aria-hidden="true" />
@@ -420,7 +420,7 @@ export function ComparisonModal({
                       </div>
                       <div className="compare-sub-note mono">
                         {rec
-                          ? `${rec.regulatory.permits.length} filings`
+                          ? `${rec.regulatory.permits.length} ${rec.regulatory.permits.length === 1 ? "filing" : "filings"}`
                           : f.sourceTags.join(", ") || f.catalogTier}
                         {f.moratoriumOrLitigationActive
                           ? " · Active Litigation/Moratorium"

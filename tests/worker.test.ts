@@ -471,7 +471,7 @@ describe("Worker API endpoints", () => {
       d1Bound: boolean;
     };
     expect(body.status).toBe("ok");
-    expect(body.release).toBe("1.1.0");
+    expect(body.release).toBe("2.0.0");
     expect(body.facilityCount).toBe(4);
     expect(body.statesCovered).toBe(4);
     expect(body.verifiedOperationalMwTotal).toBe(200);

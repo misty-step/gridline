@@ -3,6 +3,8 @@ import {
   Check,
   ChevronLeft,
   Crosshair,
+  FileCode2,
+  FileSpreadsheet,
   Filter,
   GitCompareArrows,
   RotateCcw,
@@ -17,7 +19,12 @@ import {
   SORT_OPTIONS,
   US_JURISDICTIONS,
 } from "../lib/constants";
-import { hasActiveFilters, isUndisclosedWater, toggleArrayItem } from "../lib/filters";
+import {
+  buildFacilityExportUrl,
+  hasActiveFilters,
+  isUndisclosedWater,
+  toggleArrayItem,
+} from "../lib/filters";
 import {
   CATALOG_TIER_SHORT_LABELS,
   COOLING_SHORT_LABELS,
@@ -30,11 +37,12 @@ import {
 import type { FilterState, SortKey, ViewportMetrics } from "../lib/types";
 import { StatusPill, TierBadge } from "./EpistemicBadge";
 
-const CARD_PITCH_PX = 92;
+const CARD_PITCH_PX = 94;
 const DEFAULT_OVERSCAN = 8;
 const MAX_MOUNTED_ROWS = 26;
 
 interface DirectoryRailProps {
+  loading: boolean;
   onCollapse: () => void;
   visibleFacilities: FacilityIndexItem[];
   totalFilteredCount: number;
@@ -117,6 +125,7 @@ function ViewLedger({ metrics }: { metrics: ViewportMetrics }) {
 }
 
 export function DirectoryRail({
+  loading,
   onCollapse,
   visibleFacilities,
   totalFilteredCount,
@@ -235,18 +244,26 @@ export function DirectoryRail({
   );
 
   const selectedStateValue = filters.states.length === 1 ? filters.states[0] : "";
+  const csvUrl = buildFacilityExportUrl("csv", filters);
+  const geojsonUrl = buildFacilityExportUrl("geojson", filters);
 
   return (
-    <aside className="rail" aria-label="Facility directory and filters">
+    <aside className="rail glass-sheet" aria-label="Facility directory and filters">
       <div className="rail-header">
         <h2 className="rail-title">
-          <span className="mono">{formatNumber(visibleFacilities.length)}</span>{" "}
-          {visibleFacilities.length === 1 ? "campus" : "campuses"} in view
-          {visibleFacilities.length !== totalFilteredCount && (
-            <span className="rail-title-of mono">
-              {" "}
-              of {formatNumber(totalFilteredCount)}
-            </span>
+          {loading && visibleFacilities.length === 0 ? (
+            <span>Loading US campuses…</span>
+          ) : (
+            <>
+              <span className="mono">{formatNumber(visibleFacilities.length)}</span>{" "}
+              {visibleFacilities.length === 1 ? "campus" : "campuses"} in view
+              {visibleFacilities.length !== totalFilteredCount && (
+                <span className="rail-title-of mono">
+                  {" "}
+                  of {formatNumber(totalFilteredCount)}
+                </span>
+              )}
+            </>
           )}
         </h2>
         <div className="rail-header-actions">
@@ -528,6 +545,28 @@ export function DirectoryRail({
                   })}
                 </div>
               </div>
+
+              <div className="filter-group">
+                <div className="filter-group-label">Export filtered view</div>
+                <div className="filter-export-row">
+                  <a
+                    href={csvUrl}
+                    download="undercurrent-campuses.csv"
+                    className="filter-export-btn"
+                  >
+                    <FileSpreadsheet size={12} aria-hidden="true" />
+                    <span>CSV</span>
+                  </a>
+                  <a
+                    href={geojsonUrl}
+                    download="undercurrent-campuses.geojson"
+                    className="filter-export-btn"
+                  >
+                    <FileCode2 size={12} aria-hidden="true" />
+                    <span>GeoJSON</span>
+                  </a>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -538,7 +577,14 @@ export function DirectoryRail({
         className="rail-list"
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
       >
-        {visibleFacilities.length === 0 ? (
+        {loading && visibleFacilities.length === 0 ? (
+          <div className="rail-empty">
+            <p className="rail-empty-title">Indexing 2,266 US campuses…</p>
+            <p className="rail-empty-sub">
+              Fetching verified footprints, grid regions, and regulatory signals.
+            </p>
+          </div>
+        ) : visibleFacilities.length === 0 ? (
           <div className="rail-empty">
             {totalFilteredCount === 0 ? (
               <>
